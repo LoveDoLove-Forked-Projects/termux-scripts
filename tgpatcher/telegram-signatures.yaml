@@ -21,6 +21,10 @@
                   [ \t]*long-to-int[ \t]+(?P<parts>[vp]\d+),[ \t]+(?P=quotient)\n
                   (?:[ \t]*(?:\.line[ \t]+\d+|\#[^\n]*)?\n)*
                   [ \t]*iput[ \t]+(?P=parts),[ \t]+p0,[ \t]+\S+->\S+:I\b)
+              | (?=.*\bconst(?:/high16)?\s+[vp]\d+,\s+0x80000\b)
+                (?=.*\bconst(?:/4|/16)?\s+[vp]\d+,\s+0x4\b)
+                (?=.*\biget-boolean\s+[vp]\d+,\s+[vp]\d+,\s+\S+;->[A-Za-z0-9_$]+:Z\b)
+                (?=.*\biput-byte\s+[vp]\d+,\s+p0,\s+\S+)
               | (?=.*\#[ ]tgpatcher:[ ]updateParams\b)
             )
 
@@ -42,6 +46,9 @@
           signature: >-
             (?xs)\A(?:
               (?=.*TLRPC\$TL_messages_getSponsoredMessages;-><init>\(\)V)
+              | (?=.*\bconst-wide/32\s+[vp]\d+,\s+0x493e0\b)
+                (?=.*invoke-static\s+\{[^}\n]+\},\s+L[^;\s]+;->[^(]+\(L[^;]+;\)Z)
+                (?=.*\bConnectionsManager;->sendRequest\(Lorg/telegram/tgnet/TLMethod;Lorg/telegram/tgnet/RequestDelegate;\)I)
               | (?=.*\bconst-wide/32\s+[vp]\d+,\s+0x493e0\b)
                 (?=.*\bChatObject;->isChannel\([^)\n]+\)Z)
                 (?=.*\bUserObject;->isBot\([^)\n]+\)Z)
@@ -71,6 +78,9 @@
           signature: >-
             (?xs)\A(?:
               (?=.*\biget-boolean\s+[vp]\d+,\s+[vp]\d+,\s+Lorg/telegram/tgnet/TLRPC\$UserFull;->sponsored_enabled:Z)
+              | (?=.*\biget-boolean\s+[vp]\d+,\s+[vp]\d+,\s+\S+;->sponsored_enabled:Z\b)
+                (?=.*\bxor-int/lit8\s+[vp]\d+,\s+[vp]\d+,\s+0x1\b)
+                (?=.*invoke-virtual\s+\{[^}\n]+\},\s+L[^;\s]+;->[^(]+\(J\)L[^;]+;)
               | (?=\.method[ \t]+[^\n]+\bisSponsoredDisabled\(\)Z\n)
               | (?=.*\#[ ]tgpatcher:[ ]isSponsoredDisabled\b)
             )
@@ -306,12 +316,20 @@
           signature: '(?m)^\.method [^\n]+\(L[^;\s]+;L[^;\s]+;Z\)Z$'
         - type: regex
           signature: 'Ljava/lang/Math;->max\(II\)I'
-          count: '1-2'
+          count: '1-4'
         - type: regex
           signature: >-
             (?xs)\A(?:
               (?=.*TL_stories\$TL_stories_readStories;-><init>\(\)V)
               | (?=.*NotificationCenter;->storiesReadUpdated:I)
+              | (?=.*->max_read_id:I\b)
+                (?=.*->justUploaded:Z\b)
+                (?=.*\bConnectionsManager;->sendRequest\(Lorg/telegram/tgnet/TLMethod;Lorg/telegram/tgnet/RequestDelegate;\)I)
+                (?=.*->peer:L[^;]+;)
+              | (?=.*Math;->max\(II\)I)
+                (?=.*\bConnectionsManager;->sendRequest\(Lorg/telegram/tgnet/TLMethod;Lorg/telegram/tgnet/RequestDelegate;\)I)
+                (?=.*->peer:L[^;]+;)
+              | (?=.*\#[ ]tgpatcher:[ ]markStoryAsRead\b)
             )
 
 - name: AndroidUtilities

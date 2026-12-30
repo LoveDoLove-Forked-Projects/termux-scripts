@@ -130,6 +130,35 @@ def find_smali_file_by_method(root_directory, method_name):
     return None
 
 
+def _find_smali_by_string(root_directory, needle, label):
+    """Find the smali file containing a literal string (for renamed viewer classes)."""
+    if shutil.which("rg"):
+        result = subprocess.run(
+            ["rg", "-l", "--fixed-strings", needle, root_directory],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        files = [line for line in result.stdout.splitlines() if line]
+        if len(files) == 1:
+            return files[0]
+        if files:
+            print(
+                f"{YELLOW}WARN: {NC}{label} anchor {needle!r} matched {len(files)} files; skipping."
+            )
+        return None
+    for dirpath, _, filenames in os.walk(root_directory):
+        for filename in filenames:
+            if filename.endswith(".smali"):
+                path = os.path.join(dirpath, filename)
+                try:
+                    if needle in Path(path).read_text(errors="ignore"):
+                        return path
+                except OSError:
+                    pass
+    return None
+
+
 def find_method_declaration(file_path, descriptor):
     with open(file_path) as file:
         declarations = [
@@ -405,10 +434,29 @@ def apply_isRestrictedMessage(root_directory):
 
 
 def apply_enableSavingMedia(root_directory):
-    """Enabling Saving Media Everywhere"""
-    search_pattern = r"(iget-boolean\s([v|p]\d+)\, ([v|p]\d+)\, \S+;->noforwards:Z)(?!\s*\n\s*const \2, 0x0)"
+    """Enabling Saving Media Everywhere."""
+    search_pattern = r"(iget-boolean\s([v|p]\d+)\, ([v|p]\d+)\, (\S+)->noforwards:Z)(?!\s*\n\s*const \2, 0x0)"
     replace_pattern = r"\1\nconst \2, 0x0"
+    owners = {}
+    for dirpath, _, filenames in os.walk(root_directory):
+        for filename in filenames:
+            if filename.endswith(".smali"):
+                with open(os.path.join(dirpath, filename), "r") as file:
+                    content = file.read()
+                for owner in re.findall(search_pattern, content):
+                    owners[owner[3]] = owners.get(owner[3], 0) + 1
     apply_regex(root_directory, search_pattern, replace_pattern)
+    unexpected = sorted(
+        owner
+        for owner in owners
+        if owner.startswith("Lorg/telegram/tgnet/")
+        is False and owner.startswith("Lorg/telegram/messenger/") is False
+    )
+    if unexpected:
+        print(
+            f"{YELLOW}INFO: {NC}enableSavingMedia also forced noforwards on renamed "
+            f"owners: {', '.join(unexpected)}"
+        )
 
 
 def modify_premium_features_blocked(file_path, declaration):
@@ -418,32 +466,40 @@ def modify_premium_features_blocked(file_path, declaration):
 
 def apply_EnableScreenshots(root_directory):
     """Enables Screenshots"""
-    initial_search_pattern = r"Landroid/view/Window;->.*Flags"
-    secondary_search_pattern = r"const/16 (.*), 0x2000"
-    replace_pattern = r"const/16 \1, 0x0"
+    method_pattern = re.compile(r"(?ms)^\.method [^\n]+\n.*?^\.end method$")
+    const_pattern = re.compile(r"(?m)^([ \t]*)const/16 ([vp]\d+), 0x2000[ \t]*$")
 
     for dirpath, _, filenames in os.walk(root_directory):
         for filename in filenames:
-            if filename.endswith(".smali"):
-                file_path = os.path.join(dirpath, filename)
-                with open(file_path, "r") as file:
-                    file_content = file.read()
+            if not filename.endswith(".smali"):
+                continue
+            file_path = os.path.join(dirpath, filename)
+            with open(file_path, "r") as file:
+                file_content = file.read()
+            if "Landroid/view/Window;->" not in file_content or "0x2000" not in file_content:
+                continue
 
-                initial_matches = re.findall(initial_search_pattern, file_content)
+            new_content = file_content
+            offset = 0
+            for method in method_pattern.finditer(file_content):
+                body = method[0]
+                if "Landroid/view/Window;->" not in body:
+                    continue
+                patched_body = const_pattern.sub(
+                    lambda m: f"{m[1]}const/16 {m[2]}, 0x0", body
+                )
+                if patched_body != body:
+                    new_content = (
+                        new_content[: method.start() + offset]
+                        + patched_body
+                        + new_content[method.end() + offset :]
+                    )
+                    offset += len(patched_body) - len(body)
 
-                if initial_matches:
-                    new_content = file_content
-                    for match in initial_matches:
-                        new_content = re.sub(
-                            secondary_search_pattern, replace_pattern, new_content
-                        )
-
-                    if new_content != file_content:
-                        with open(file_path, "w") as file:
-                            file.write(new_content)
-                        print(
-                            f"{GREEN}INFO: {NC}Applied windowFlags patch to {file_path}"
-                        )
+            if new_content != file_content:
+                with open(file_path, "w") as file:
+                    file.write(new_content)
+                print(f"{GREEN}INFO: {NC}Applied windowFlags patch to {file_path}")
 
 
 def modify_premium_purchase_blocked(file_path, declaration):
@@ -527,6 +583,8 @@ def apply_EnableScreenshots3(root_directory):
 
     secret_media_viewer_path = find_smali_file(
         root_directory, "SecretMediaViewer.smali"
+    ) or _find_smali_by_string(
+        root_directory, "secret verify", "SecretMediaViewer"
     )
     if secret_media_viewer_path:
         apply_regex(
@@ -536,7 +594,9 @@ def apply_EnableScreenshots3(root_directory):
             root_directory, search_pattern2, replace_pattern2, secret_media_viewer_path
         )
 
-    photo_viewer_path = find_smali_file(root_directory, "PhotoViewer.smali")
+    photo_viewer_path = find_smali_file(root_directory, "PhotoViewer.smali") or _find_smali_by_string(
+        root_directory, "PhotoViewer", "PhotoViewer"
+    )
     if photo_viewer_path:
         apply_regex(root_directory, search_pattern, replace_pattern, photo_viewer_path)
 
